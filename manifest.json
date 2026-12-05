@@ -236,6 +236,7 @@
     "sidebarItems": [
       {
         "id": "slskd-browse",
+        "searchable": true,
         "label": "Soulseek",
         "icon": "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M11 15.4V7.9l5-1.3v2.3l-5 1.3M11 15.4a2 2 0 1 1-4 0 2 2 0 0 1 4 0"
       }
