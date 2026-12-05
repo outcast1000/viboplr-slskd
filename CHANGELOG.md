@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.34.0
+- **An assistant can cancel a download.** The new `cancel_download` tool stops queued or running Soulseek transfers by the `id` that `list_downloads` now gives each row, so "not that one" or a sharer stuck at queue position 400 no longer means a trip to the Downloads tab. It touches only transfers still on their way — finished, failed and already-cancelled ones are reported and left alone, and no file is ever deleted. A download a job is running — an upgrade, or a Download of a song you don't have yet — stops that job the way its own Cancel does, and the answer names the job. `remove: true` also drops the cancelled transfers from slskd's list.
+- **Search Soulseek from Cmd+K.** Viboplr's global search offers "Search “x” in Soulseek", which opens the Soulseek view and runs the search. Older Viboplr versions don't show it.
+
 ## 0.33.1
 - The code behind the removed "Fill missing tracks…" is gone too. A download you started from it before still keeps its album name.
 - In Upgrade mode, the button that goes back from "Show everything found" now reads **Only upgrades** (it said "Only what's missing").

@@ -1,7 +1,7 @@
 {
   "id": "slskd",
   "name": "Soulseek",
-  "version": "0.33.1",
+  "version": "0.34.0",
   "author": "Viboplr",
   "description": "Search and download from the Soulseek network via a slskd daemon: ranked results, whole-album grabs, live transfer progress, finished files that play and reach your library, and a playback fallback that fetches a missing track from Soulseek.",
   "minAppVersion": "1.0.113",
@@ -73,7 +73,7 @@
   },
   "contributes": {
     "assistant": {
-      "instructions": "Fetch music from the Soulseek peer-to-peer network through the user's slskd daemon. Flow: status (connected? signed in? where do downloads land?) → search (a real network search, ~5-30s; results are ranked best-first and carry an id) → download with one or more result ids. A download sits in another user's upload queue — it can take minutes or hours — so watch it with list_downloads rather than waiting. download is a real transfer the user's daemon performs: only download what the user actually asked for. Finished files play from the Downloads tab, and land in the library automatically when slskd's downloads folder is inside a collection. Upgrading a library track to a better copy, two ways: (a) interactive — search with upgradeFor=<library track id> (only files that beat the copy in hand), let the user pick, download, watch list_downloads until the row has a uri; (b) automatic — upgrade with the track id (this plugin searches, downloads and checks the file itself), watch list_upgrades until state is ready. Either way the finished file's uri goes to Viboplr's replace_track_file, which stages it and shows current vs new; replace only after the user says yes.",
+      "instructions": "Fetch music from the Soulseek peer-to-peer network through the user's slskd daemon. Flow: status (connected? signed in? where do downloads land?) → search (a real network search, ~5-30s; results are ranked best-first and carry an id) → download with one or more result ids. cancel_download stops a queued or running download by its id from list_downloads (remove=true also drops it from the list) — use it when the user changes their mind or a sharer's queue is hopeless, never to tidy finished ones. A download sits in another user's upload queue — it can take minutes or hours — so watch it with list_downloads rather than waiting. download is a real transfer the user's daemon performs: only download what the user actually asked for. Finished files play from the Downloads tab, and land in the library automatically when slskd's downloads folder is inside a collection. Upgrading a library track to a better copy, two ways: (a) interactive — search with upgradeFor=<library track id> (only files that beat the copy in hand), let the user pick, download, watch list_downloads until the row has a uri; (b) automatic — upgrade with the track id (this plugin searches, downloads and checks the file itself), watch list_upgrades until state is ready. Either way the finished file's uri goes to Viboplr's replace_track_file, which stages it and shows current vs new; replace only after the user says yes.",
       "tools": [
         {
           "name": "status",
@@ -170,6 +170,30 @@
                 "description": "1-500, default 50"
               }
             }
+          }
+        },
+        {
+          "name": "cancel_download",
+          "description": "Stop downloads slskd is still transferring or waiting on (requested / queued / starting / downloading), by the id list_downloads gives each row. Finished, failed and already-cancelled ones are reported, not touched. A download a job is running (an upgrade, or a Download of a song not in the library) stops that whole job, which stays on the Downloads tab as cancelled (stoppedJobs). A playback-fallback download for a song that is waiting to play is cancelled like any other, and the fallback then tries another sharer or gives up. Never deletes a file",
+          "categories": ["download"],
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Download ids from list_downloads"
+              },
+              "remove": {
+                "type": "boolean",
+                "description": "Also drop the cancelled transfers from slskd's list. Default false: they stay, as cancelled. A stopped job's transfer is always dropped"
+              }
+            },
+            "required": [
+              "ids"
+            ]
           }
         },
         {

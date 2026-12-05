@@ -183,6 +183,40 @@ test("the plugin searches, downloads and locates a file through the fake", { tim
   }
 });
 
+test("cancel_download stops a stuck transfer by its list_downloads id, and leaves a finished one alone", { timeout: 40000 }, async () => {
+  const fake = await createFakeSlskd({ port: 0, downloads: tmp("dl"), scale: 0.02, audio: "stub" });
+  const p = loadPlugin();
+  const h = hostFor(fake.url);
+  await p.activate(h.api);
+  try {
+    const { done } = await searchAndDownload(h, "Radiohead - Karma Police");
+    const found = await h.tools.search({ query: "Radiohead - Karma Police" });
+    const stuck = found.results.find((r) => r.user === "fake-stalled");
+    assert.ok(stuck, "the stalling sharer answered");
+    await h.tools.download({ ids: [stuck.id] });
+    const row = await until(async () => (await h.tools.list_downloads({ user: "fake-stalled" })).downloads[0], 10000, "the stalled transfer to be listed");
+    assert.ok(row.id, "rows carry an id");
+
+    const r = await h.tools.cancel_download({ ids: [row.id, done.id, "nope"] });
+    assert.deepEqual(r.cancelled.map((c) => c.id), [row.id]);
+    assert.deepEqual(r.notCancellable.map((c) => c.id), [done.id], "a finished download isn't touched");
+    assert.deepEqual(r.unknownIds, ["nope"]);
+    const after = await until(async () => {
+      const d = (await h.tools.list_downloads({ user: "fake-stalled" })).downloads[0];
+      return d && d.phase === "cancelled" ? d : null;
+    }, 10000, "slskd to report it cancelled");
+    assert.equal(after.id, row.id);
+
+    const gone = await h.tools.cancel_download({ ids: [row.id], remove: true });
+    assert.equal(gone.cancelled.length, 0, "already cancelled: nothing more to stop");
+    assert.deepEqual(gone.notCancellable.map((c) => c.phase), ["cancelled"]);
+    await assert.rejects(() => h.tools.cancel_download({ ids: [] }), /ids is required/);
+  } finally {
+    p.deactivate();
+    await fake.close();
+  }
+});
+
 test("a signed-out scenario reaches the plugin as not ready, with the reason from slskd's log", { timeout: 20000 }, async () => {
   const fake = await createFakeSlskd({ port: 0, downloads: tmp("dl"), scenario: "vpn-blocked", audio: "stub" });
   const p = loadPlugin();

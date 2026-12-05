@@ -137,7 +137,7 @@ rejected, or slskd not signed in to Soulseek — each with the fix.
 - **Real metadata.** Embedded tags are read from finished files and win, field by
   field, over the filename guess.
 - **AI assistants** can drive it through Viboplr's assistant API: `status`,
-  `search`, `download`, `list_downloads`.
+  `search`, `download`, `list_downloads`, `cancel_download`.
 
 ## Playback fallback
 
@@ -218,14 +218,15 @@ The plugin guesses from the address you enter and you can override it with
 ## Assistant tools
 
 On hosts with the assistant surface (Viboplr 1.0.60+), an AI assistant using
-Viboplr's control API or MCP server gets six tools:
+Viboplr's control API or MCP server gets seven tools:
 
 | Tool | What it does |
 |---|---|
 | `status` | Connection state, Soulseek username, slskd version, whether slskd shares anything, where downloads land and whether they reach the library automatically |
 | `search` | A real network search (5–30 s, one at a time). Ranked candidates with an `id`, quality, size, duration and availability. `upgradeFor: <library track id>` returns only files that beat that track's copy (`showAll` for everything, flagged `better`) |
 | `download` | Queue results by `id` — a real transfer the daemon performs, so only what the user asked for. Every file of one folder = the whole album |
-| `list_downloads` | Every transfer with phase, progress, queue position, speed, error, the library track it upgrades, and — once finished — the local path and a `uri` |
+| `list_downloads` | Every transfer with phase, progress, queue position, speed, error, the library track it upgrades, and — once finished — the local path and a `uri`, keyed by an `id` |
+| `cancel_download` | Stop queued or running transfers by their `list_downloads` `id` (`remove: true` also drops them from slskd's list). Finished, failed and cancelled ones are reported and left alone; one a job is running (an upgrade, or a Download of a song not in the library) stops that job, as its own Cancel would. Never deletes a file |
 | `upgrade` | The Upgrades tab's automatic flow for one local library track: `start` (default), `retry`, `take_alternative`, `remove` |
 | `list_upgrades` | Every automatic upgrade's state; a `ready` one carries the checked file's quality and its `uri` |
 

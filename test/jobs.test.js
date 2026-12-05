@@ -224,6 +224,28 @@ test("integration: Take over on a running download keeps it going, and a stalled
   }
 });
 
+test("integration: cancel_download on a Download job's transfer stops the job through its own Cancel", async () => {
+  const p = loadPlugin();
+  const { h, calls } = jobHost({ responses: LUCKY, states: { a: ["Queued, Remotely"] } });
+  await p.activate(h.api);
+  try {
+    await h.actions["ctx:slskd-download"](LUCKY_TARGET);
+    await waitFor(() => job(p).state === "downloading", 8000, "downloading");
+    const row = (await h.tools.list_downloads({})).downloads.find((d) => d.user === "a");
+    assert.ok(row && row.id, "the job's transfer is listed with an id");
+    const r = await h.tools.cancel_download({ ids: [row.id] });
+    assert.deepEqual(r.cancelled, []);
+    assert.equal(r.stoppedJobs.length, 1);
+    assert.deepEqual([r.stoppedJobs[0].jobKey, r.stoppedJobs[0].kind, r.stoppedJobs[0].trackId], ["g1", "download", null]);
+    assert.equal(job(p).state, "cancelled");
+    assert.deepEqual(calls.cancels, ["a"], "the transfer was dropped in slskd");
+    await p._refreshTransfers();
+    assert.equal(calls.batches.length, 1, "the job didn't move on to sharer b");
+  } finally {
+    await p.deactivate();
+  }
+});
+
 test("integration: a download that lands inside a collection is rescanned there, not copied in twice", async () => {
   const p = loadPlugin();
   const { h, calls } = jobHost({ responses: LUCKY, collections: [{ id: 1, name: "Music", path: "/Users/me/Music" }] });

@@ -10350,6 +10350,52 @@ function filterTransfers(rows, args) {
   return shown;
 }
 
+// Pure: what cancel_download does with the ids it was given (list_downloads'
+// `id`, slskd's transfer id). In flight only, as the view's Cancel: a finished,
+// failed or cancelled transfer is reported, not sent to slskd. A transfer a
+// running job (an upgrade, or a Download of a song you don't have) is using as
+// its active attempt stops that job through its own Cancel instead: cancelled
+// underneath it, the job would also stop (advanceUpgrade reads a cancelled
+// transfer as the user saying no), but as "failed — Download cancelled" with
+// the record left in slskd, and the caller wouldn't learn which job it ended.
+// Ownership is read from the jobs themselves (`active.key`), not from the
+// record's stamp: a job that has moved on, or come to rest, no longer owns its
+// old transfer.
+function planCancel(rows, jobs, ids) {
+  var byId = {};
+  for (var i = 0; i < rows.length; i++) if (rows[i] && rows[i].id != null) byId[String(rows[i].id)] = rows[i];
+  var owner = {};
+  for (var k in jobs) {
+    var e = jobs[k];
+    if (e && e.active && e.active.key && upgradeIsBusy(e)) owner[e.active.key] = k;
+  }
+  var out = { cancel: [], stopJobs: [], notCancellable: [], unknownIds: [] };
+  var seen = {};
+  var stopping = {};
+  var list = [].concat(ids || []).map(String);
+  for (var j = 0; j < list.length; j++) {
+    var id = list[j];
+    if (seen[id]) continue;
+    seen[id] = true;
+    var t = byId[id];
+    if (!t) { out.unknownIds.push(id); continue; }
+    var phase = transferPhase(t.state);
+    if (!cancellablePhase(phase)) { out.notCancellable.push({ id: id, filename: basenameRemote(t.filename), phase: phase }); continue; }
+    var jobKey = owner[trackKeyOf(t)];
+    if (jobKey) {
+      if (stopping[jobKey]) continue;
+      stopping[jobKey] = true;
+      var je = jobs[jobKey];
+      out.stopJobs.push({ id: id, filename: basenameRemote(t.filename), jobKey: jobKey,
+        kind: isGetJob(je) ? "download" : "upgrade", title: je.title || null, artist: je.artist || null,
+        trackId: je.trackId != null ? je.trackId : null });
+      continue;
+    }
+    out.cancel.push(t);
+  }
+  return out;
+}
+
 // Pure: the list_upgrades entries a caller asked for. `state` narrows to one
 // or more states; replaced entries — done, and most of the list after a while
 // — are left out unless asked for. `hidden` counts what that left out.
@@ -10372,6 +10418,7 @@ function toolTransfer(t) {
   var meta = (rec && rec.meta) || parseTrackMeta(t.filename);
   var finished = transferPhase(t.state) === "succeeded" && tier === "local" && rec && rec.resolvedPath;
   return {
+    id: t.id != null ? String(t.id) : null,
     uri: finished ? toolUri(key) : null,
     upgradeFor: rec && rec.upgrade ? rec.upgrade.trackId : null,
     user: t.username,
@@ -10589,6 +10636,58 @@ function registerAssistantTools() {
       note: "A finished file's uri is what Viboplr's replace_track_file (upgradeFor rows) or download_plugin_track takes." +
         (rows.total > rows.length ? " Showing the newest " + rows.length + " of " + rows.total + " — filter with upgradeFor, user, phase or query, or raise limit." : "")
     };
+  });
+
+  api.assistant.onTool("cancel_download", async function (args) {
+    var ids = args && args.ids;
+    if (!ids || ![].concat(ids).length) throw new Error("ids is required — the id of each download, from list_downloads");
+    if (readiness.state !== "ready") throw new Error("slskd is not ready (" + readiness.state + ") — check status");
+    // Fresh, so a transfer queued since the last poll is found and one that
+    // finished meanwhile isn't sent a cancel slskd would refuse.
+    var fresh = await fetchTransfers();
+    if (fresh) transfers = fresh;
+    var plan = planCancel(transfers, upgrades, ids);
+    var remove = !!args.remove;
+    var cancelled = [];
+    var stoppedJobs = [];
+    var failures = [];
+    // A job's transfer: stop the job with its own Cancel, which also drops the
+    // transfer in slskd and rests the job as cancelled.
+    for (var s = 0; s < plan.stopJobs.length; s++) {
+      var sj = plan.stopJobs[s];
+      try {
+        await cancelUpgrade(sj.jobKey);
+        stoppedJobs.push(sj);
+      } catch (e) {
+        console.error("slskd: cancel_download couldn't stop job " + sj.jobKey + ":", e);
+        failures.push({ id: sj.id, filename: sj.filename, message: (e && e.message) || "couldn't stop the job" });
+      }
+    }
+    for (var i = 0; i < plan.cancel.length; i++) {
+      var t = plan.cancel[i];
+      try {
+        await cancelTransfer(t, remove);
+        cancelled.push({ id: String(t.id), user: t.username, filename: basenameRemote(t.filename) });
+      } catch (e) {
+        console.error("slskd: cancel_download failed for " + t.filename + ":", e);
+        failures.push({ id: String(t.id), filename: basenameRemote(t.filename), message: (e && e.message) || "slskd refused" });
+      }
+    }
+    var n = cancelled.length + stoppedJobs.length;
+    if (n) {
+      api.ui.showNotification(n === 1
+        ? "Cancelled 1 Soulseek download (" + (cancelled.length ? cancelled[0].filename : stoppedJobs[0].filename) + ")"
+        : "Cancelled " + n + " Soulseek downloads");
+      schedulePoll(true);
+      render();
+    }
+    var notes = [];
+    if (stoppedJobs.length) notes.push("stoppedJobs were run by a job (an upgrade, or a Download of a song not in the library); the whole job was stopped and stays on the Downloads tab as cancelled.");
+    if (plan.notCancellable.length) notes.push("notCancellable are already at rest (succeeded, failed or cancelled) — nothing to stop.");
+    if (plan.unknownIds.length) notes.push("unknownIds aren't in slskd's list — take ids from list_downloads.");
+    return { cancelled: cancelled, stoppedJobs: stoppedJobs, removed: remove && cancelled.length > 0, failures: failures,
+      notCancellable: plan.notCancellable, unknownIds: plan.unknownIds,
+      note: notes.join(" ") || undefined };
   });
 
   api.assistant.onTool("upgrade", async function (args) {
@@ -11154,6 +11253,7 @@ return {
   _upgradeSource: upgradeSource,
   _exceedsStereo: exceedsStereo,
   _filterTransfers: filterTransfers,
+  _planCancel: planCancel,
   _filterUpgrades: filterUpgrades,
   _rememberToolResults: rememberToolResults,
   _toolResults: function () { return toolResults; },

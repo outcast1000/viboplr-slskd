@@ -58,7 +58,7 @@ call's shape.
 | Context menu `slskd-search` | album / artist | "Search…" (shown as "Soulseek: Search…"); its handler still accepts a track target (the control API can name one) |
 | Action `slskd-upgrade` (no menu item any more — handler kept for the automatic-upgrade flow and its tests; the assistant's `upgrade` tool is now the only user-reachable way to **start** one, the Upgrades tab only follows them) | track, multi-track | **automatic**: `queueUpgrade` adds an entry to the Upgrades tab, which finds, downloads and checks a better copy (see *Automatic upgrades* below); "Choose the source myself (N)" (`upgrade-sources-toggle`, per-entry `sourcesOpen`) unfolds the entry's own sources; only an entry at rest with **no** sources offers "Search Soulseek myself…", the old interactive search (`startUpgrade`, filtered by `isUpgradeOver`). Both stamp the download `upgrade: { trackId }`, and "Compare & replace…" / the Downloads row's "Replace in library…" hand the host modal `libraryTrackId` |
 | Context menu `slskd-fill-album` | album | "Fill missing tracks…" (shown as "Soulseek: Fill missing tracks…") — folders compared against the album's library rows (`ownedTrackFor`); "Fill" downloads only the missing files |
-| Assistant tools | `status`, `search` (+ `upgradeFor`), `download`, `list_downloads` (+ `uri`), `upgrade`, `list_upgrades` | for the host's control API / MCP; uris are `toolUri` (percent-encoded), resolvers `decodeRef` them |
+| Assistant tools | `status`, `search` (+ `upgradeFor`), `download`, `list_downloads` (+ `uri`, `id`), `cancel_download` (by `id`, in flight only via `planCancel`; a busy job's `active.key` transfer → `cancelUpgrade(jobKey)`, reported as `stoppedJobs`), `upgrade`, `list_upgrades` | for the host's control API / MCP; uris are `toolUri` (percent-encoded), resolvers `decodeRef` them |
 
 `test/transfers.test.js` ("activate registers every surface the manifest declares") fails
 if a declared surface has no handler — add both together.
@@ -456,7 +456,7 @@ The running app exposes a localhost **control API**; port and bearer token are i
 `~/Library/Application Support/com.alex.viboplr/profiles/default/control-api.json`.
 Useful calls (`Authorization: Bearer <token>`):
 
-- `POST /v1/assistant/invoke {"pluginId":"slskd","tool":"status"|"search"|"download"|"list_downloads"|"upgrade"|"list_upgrades","args":{…}}`
+- `POST /v1/assistant/invoke {"pluginId":"slskd","tool":"status"|"search"|"download"|"list_downloads"|"cancel_download"|"upgrade"|"list_upgrades","args":{…}}`
 - `POST /v1/search/plugin {"provider":"spotify-browse:spotify","query":…}` then
   `POST /v1/queue/play-search {"searchId":…,"indices":[0],"mode":"next"}` and
   `POST /v1/playback {"action":"next"}` — a metadata-only track that exercises the

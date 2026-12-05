@@ -1071,6 +1071,32 @@ test("filterTransfers: by track, user, phase or name — newest first, capped", 
   assert.equal(capped.total, 3);
 });
 
+test("planCancel: in flight only; a running job's transfer stops the job (upgrade or get); unknown and repeated ids reported once", () => {
+  const t = (id, username, file, state) => ({ id, username, filename: "m\\x\\" + file, state });
+  const key = (u, file) => u + SEP + "m\\x\\" + file;
+  const rows = [
+    t("a", "u1", "1.flac", "Queued, Remotely"),
+    t("b", "u2", "2.flac", "InProgress"),
+    t("c", "u3", "3.flac", "Completed, Succeeded"),
+    t("d", "u4", "4.flac", "Completed, Cancelled"),
+    t("e", "u5", "5.flac", "Requested"),
+    t("g", "u7", "7.flac", "Queued, Remotely"),
+    t("h", "u8", "8.flac", "InProgress")
+  ];
+  const jobs = {
+    t42: { trackId: 42, title: "Karma Police", artist: "Radiohead", state: "downloading", active: { key: key("u5", "5.flac") } },
+    // A Download of a song not in the library: no trackId, keyed g<seq>.
+    g3: { key: "g3", kind: "get", trackId: null, title: "Lucky", artist: "Radiohead", state: "downloading", active: { key: key("u7", "7.flac") } },
+    // At rest: it no longer owns the transfer it last named, which is cancelled as a plain download.
+    t9: { trackId: 9, title: "Airbag", state: "cancelled", active: { key: key("u8", "8.flac") } }
+  };
+  const p = plugin._planCancel(rows, jobs, ["a", "b", "c", "d", "e", "g", "h", "zz", "a"]);
+  assert.deepEqual(p.cancel.map((x) => x.id), ["a", "b", "h"]);
+  assert.deepEqual(p.notCancellable.map((x) => [x.id, x.phase]), [["c", "succeeded"], ["d", "cancelled"]]);
+  assert.deepEqual(p.stopJobs.map((j) => [j.id, j.jobKey, j.kind, j.trackId]), [["e", "t42", "upgrade", 42], ["g", "g3", "download", null]]);
+  assert.deepEqual(p.unknownIds, ["zz"]);
+});
+
 test("filterUpgrades: replaced entries hidden unless asked, a state filter shows exactly that state", () => {
   const es = [{ state: "ready" }, { state: "replaced" }, { state: "replaced" }, { state: "failed" }];
   const def = plugin._filterUpgrades(es, {});
