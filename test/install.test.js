@@ -183,6 +183,10 @@ test("what a failure means: the user's no is not an error; the singleton gets it
   assert.equal(f(new Error('Permission denied: plugin "slskd" needs "programs:run" to call api.system.programs.download')).declined, true);
   assert.match(f(new Error("slskd exited as soon as it started:\nslskd is already running")).message, /Another copy of slskd/);
   assert.equal(f(new Error("disk full")).message, "disk full");
+  const gone = f(new Error("slskd exited as soon as it started:\nInvalid configuration:\n  Directories:\n    The Downloads field specifies a non-existent directory '/Users/me/Downloads/Soulseek'."));
+  assert.equal(gone.message, "slskd needs the folder /Users/me/Downloads/Soulseek, which doesn't exist. Create it (or connect the drive it is on), then try again.");
+  assert.match(f(new Error("The Downloads field specifies a non-existent directory '/Users/me/Bob's Music/Soulseek'.")).message,
+    /the folder \/Users\/me\/Bob's Music\/Soulseek, which/);
   // A refused start is not a refused install, and says how to be asked again.
   const start = f(new Error('Permission denied: plugin "slskd" needs "programs:run" to call api.system.programs.start — the user didn\'t allow it'), "start");
   assert.equal(start.declined, true);
@@ -206,6 +210,24 @@ test("the start spec: Viboplr's copy by name; everything .NET writes kept in the
   assert.equal(spec.env.DOTNET_BUNDLE_EXTRACT_BASE_DIR, "C:\\s\\extract");
   assert.equal(spec.outliveApp, false);
   assert.equal(plugin._managedStartSpec({ app: "a", config: "c", extract: "e" }).outliveApp, true, "independent unless the setting says otherwise");
+});
+
+test("the downloads folder: read from slskd.yml as it is now, and created by the host at start", () => {
+  const dir = plugin._yamlDownloadsDir;
+  const yml = (d) => plugin._renderSlskdYml({ downloadsDir: d, incompleteDir: "/s/inc", shares: [d], port: 5030,
+    webUsername: "u", webPassword: "p", apiKey: "k".repeat(20), soulseekUsername: "a", soulseekPassword: "b" });
+  assert.equal(dir(yml("/Users/me/Downloads/Soulseek")), "/Users/me/Downloads/Soulseek");
+  assert.equal(dir(yml("C:\\Users\\me\\Soulseek"), true), "C:\\Users\\me\\Soulseek");
+  assert.equal(dir(yml("\\\\nas\\music\\dl"), true), "\\\\nas\\music\\dl");
+  assert.equal(dir(yml("/Soulseek"), true), null, "no drive: the host would refuse the whole start");
+  assert.equal(dir("directories:\r\n  # mine\r\n  incomplete: /x\r\n  downloads: /Volumes/NAS/dl # moved\r\n"), "/Volumes/NAS/dl");
+  assert.equal(dir("directories:\n  incomplete: /x\nother:\n  downloads: /no\n"), null, "another section's key");
+  assert.equal(dir("directories:\n  downloads: ~/dl\n"), null, "the host takes absolute paths only");
+  assert.equal(dir("directories:\n  downloads: /a/../b\n"), null);
+  assert.equal(dir(null), null);
+  const paths = { app: "a", config: "c", extract: "e" };
+  assert.deepEqual(plugin._managedStartSpec(paths, true, "/d/Soulseek").createDirs, ["/d/Soulseek"]);
+  assert.deepEqual(plugin._managedStartSpec(paths, true, null).createDirs, []);
 });
 
 test("a host that can't install slskd as its tool offers only the guide and connecting", () => {
@@ -614,6 +636,8 @@ test("integration: Install asks Viboplr for its copy, writes slskd.yml, starts i
     const yml = host.files["slskd/data/slskd.yml"];
     assert.ok(yml.includes('  username: "bj"') && yml.includes('  password: "secret"'), "the account goes into slskd.yml");
     assert.ok(yml.includes('  downloads: "/Users/me/Music/Soulseek"'));
+    assert.deepEqual(host.calls.programs.find((c) => c.op === "start").args[1].createDirs, ["/Users/me/Music/Soulseek"],
+      "slskd exits without its downloads folder, so the host is asked to create it");
     assert.ok(yml.includes('    - "/Users/me/Music/Soulseek"') && yml.includes('    - "/Users/me/Music"'), "downloads + collections shared");
     assert.ok(yml.includes('        key: "' + host.store.apiKey + '"'), "slskd accepts the key the plugin uses");
 

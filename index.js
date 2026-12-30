@@ -4009,6 +4009,9 @@ function managedFailure(e, kind) {
       ? "You didn't allow Soulseek to run programs, so slskd wasn't started. Start slskd asks again."
       : "Viboplr wasn't allowed to install programs for this plugin, so nothing was installed." };
   }
+  // slskd's own refusal, seen on a Viboplr too old to create the folder.
+  var missing = /non-existent directory '(.+)'/.exec(msg);
+  if (missing) return { declined: false, message: "slskd needs the folder " + missing[1] + ", which doesn't exist. Create it (or connect the drive it is on), then try again." };
   if (/already running/i.test(msg)) return { declined: false, message: "Another copy of slskd is already running on this computer. Quit it (or connect Viboplr to it instead), then try again." };
   return { declined: false, message: msg || "Something went wrong." };
 }
@@ -4105,8 +4108,9 @@ async function storePath(segments, ensureDir) {
 
 // Pure: what api.system.programs.start gets, from paths already resolved.
 // Viboplr's copy is named by the tool (the host finds it, and its working
-// folder is this plugin's store).
-function managedStartSpec(paths, outliveApp) {
+// folder is this plugin's store). `downloadsDir` is created by the host when it
+// is missing — slskd exits otherwise; a Viboplr without `createDirs` ignores it.
+function managedStartSpec(paths, outliveApp, downloadsDir) {
   return {
     dependency: SLSKD_TOOL,
     args: ["--app-dir", paths.app, "--config", paths.config, "--no-logo"],
@@ -4117,8 +4121,30 @@ function managedStartSpec(paths, outliveApp) {
       DOTNET_CLI_TELEMETRY_OPTOUT: "1",
       DOTNET_NOLOGO: "1"
     },
-    outliveApp: outliveApp !== false
+    outliveApp: outliveApp !== false,
+    createDirs: downloadsDir ? [downloadsDir] : []
   };
+}
+
+// Pure: directories → downloads in slskd's settings file, or null when it isn't
+// a plain absolute path. Read from the file, not the install's record: the user
+// may have moved it since, and the old folder must not come back. `windows`: the
+// host refuses a start naming a path that isn't absolute on its own system, and
+// there "/dl" isn't (no drive).
+function yamlDownloadsDir(yaml, windows) {
+  var lines = String(yaml || "").split(/\r?\n/);
+  var inside = false;
+  for (var i = 0; i < lines.length; i++) {
+    if (/^directories:\s*(#.*)?$/.test(lines[i])) { inside = true; continue; }
+    if (!inside || !lines[i].trim() || /^\s*#/.test(lines[i])) continue;
+    if (!/^\s/.test(lines[i])) return null;
+    var m = /^\s+downloads:\s*(.*)$/.exec(lines[i]);
+    if (!m) continue;
+    var dir = yamlScalar(m[1]);
+    if (!dir || !(windows ? /^([A-Za-z]:[\\\/]|\\\\)/ : /^\//).test(dir)) return null;
+    return dir.split(/[\\\/]/).indexOf("..") >= 0 ? null : dir;
+  }
+  return null;
 }
 
 async function managedPaths() {
@@ -4586,7 +4612,13 @@ function setupProgressView() {
 // running after Viboplr quits unless the user said otherwise.
 async function startManagedProcess() {
   var paths = await managedPaths();
-  return api.system.programs.start(MANAGED_NAME, managedStartSpec(paths, !settings.stopWithViboplr));
+  var yaml = null;
+  try {
+    yaml = await api.storage.files.readText([MANAGED_DIR, "data", "slskd.yml"]);
+  } catch (e) {
+    console.error("slskd: couldn't read slskd.yml for its downloads folder:", e);
+  }
+  return api.system.programs.start(MANAGED_NAME, managedStartSpec(paths, !settings.stopWithViboplr, yamlDownloadsDir(yaml, isWindowsPath(paths.config))));
 }
 
 // slskd's own shutdown first — it finishes writing its database — then the
@@ -11141,6 +11173,7 @@ return {
   _managedFailure: managedFailure,
   _managedCapable: managedCapable,
   _managedStartSpec: managedStartSpec,
+  _yamlDownloadsDir: yamlDownloadsDir,
   _managedVersionRows: managedVersionRows,
   _managedFileRows: managedFileRows,
   _managedRemoveRows: managedRemoveRows,

@@ -149,7 +149,7 @@ Owner decisions that must hold:
     so a dialog turned down is the wait running out ("slskd wasn't installed"); the checklist's
     first step has **Cancel**. A slskd on PATH (`origin: "system"`) is the user's: never started,
     the step says to connect to it.
-  - **Running** it: `programs.start("slskd", { dependency: "slskd", args, env, outliveApp })`
+  - **Running** it: `programs.start("slskd", { dependency: "slskd", args, env, outliveApp, createDirs })`
     (`managedStartSpec`; the host resolves Viboplr's copy, `cwd` defaults to the plugin's store).
     The first start asks "Run slskd in the background?" (host `DependencyRunConfirm`, once per
     source); "Don't allow" rejects with `"Run declined"` → `managedFailure` → back to the form, and
@@ -169,8 +169,11 @@ Owner decisions that must hold:
     `prefillDownloadsDir`), so the form needs no picking; *Change…* opens the picker on the current
     one. The row says whether finished files reach the library (`downloadsFolderText`: only inside
     a local collection) — never "pick a folder inside one of your collections" as the instruction,
-    which on a profile without one points at nothing. slskd is given the path in `slskd.yml`; the
-    plugin can't create folders outside its store.
+    which on a profile without one points at nothing. slskd is given the path in `slskd.yml` and
+    **exits when the folder is missing**, so every start passes it as `createDirs` and the host
+    creates it (the last folder only; a missing parent rejects the start). The path is read from
+    `slskd.yml` at that moment (`yamlDownloadsDir`), not from the record: the user may have moved it.
+    A Viboplr without `createDirs` ignores it, and `managedFailure` then says which folder to create.
   - **Permission:** `programs:run` is in the manifest's **`optionalPermissions`**, so a user who runs
     their own slskd is never asked. The host asks the first time a start needs it (and warns for an
     unsigned copy).

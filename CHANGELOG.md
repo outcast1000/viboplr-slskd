@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.34.1
+- **Setting up slskd no longer fails when the downloads folder doesn't exist yet.** The suggested `Downloads/Soulseek` was handed to slskd without being created, and slskd refuses to start without it. The folder is now created whenever slskd starts, so deleting it later is fine too. This needs the next Viboplr version; on an older one the setup now says which folder to create.
+
 ## 0.34.0
 - **An assistant can cancel a download.** The new `cancel_download` tool stops queued or running Soulseek transfers by the `id` that `list_downloads` now gives each row, so "not that one" or a sharer stuck at queue position 400 no longer means a trip to the Downloads tab. It touches only transfers still on their way — finished, failed and already-cancelled ones are reported and left alone, and no file is ever deleted. A download a job is running — an upgrade, or a Download of a song you don't have yet — stops that job the way its own Cancel does, and the answer names the job. `remove: true` also drops the cancelled transfers from slskd's list.
 - **Search Soulseek from Cmd+K.** Viboplr's global search offers "Search “x” in Soulseek", which opens the Soulseek view and runs the search. Older Viboplr versions don't show it.
